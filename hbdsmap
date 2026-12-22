@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HBDSMap</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body, #map, #gmap {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #11151c;
+    }
+
+    #gmap {
+      display: none;
+    }
+
+    .bus-marker {
+      background: transparent;
+      border: none;
+    }
+
+    .bus-rotator {
+      width: 40px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-origin: center center;
+      transition: transform 0.25s linear, scale 0.15s ease;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .bus-rotator img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      display: block;
+    }
+
+    .bus-rotator:hover {
+      scale: 1.15;
+    }
+
+    .hud-bar {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(17, 21, 28, 0.9);
+      color: #eef2f7;
+      padding: 6px 8px;
+      border-radius: 10px;
+      font-size: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(6px);
+    }
+
+    .style-group {
+      display: flex;
+      gap: 4px;
+      padding-right: 6px;
+      border-right: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .style-btn {
+      background: rgba(255, 255, 255, 0.06);
+      color: #cfd8e3;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .style-btn.active {
+      background: #2d7ff9;
+      border-color: #2d7ff9;
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .hud-pill {
+      padding: 2px 4px;
+      white-space: nowrap;
+    }
+
+    /* Compact bottom pill (squircle route badge on left, big route title, small plate) */
+    .bus-info-panel {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      width: fit-content;
+      min-width: 260px;
+      max-width: calc(100% - 32px);
+      background: rgba(17, 21, 28, 0.94);
+      color: #eef2f7;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      padding: 12px 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .bus-info-panel.hidden {
+      display: none;
+    }
+
+    .bus-info-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .bus-info-route-badge {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 56px;
+      height: 52px;
+      padding: 0 12px;
+      background: #2d7ff9;
+      color: #fff;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      border-radius: 16px;
+      flex-shrink: 0;
+    }
+
+    .bus-info-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .bus-info-title {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: #f6f9fc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bus-info-sub {
+      font-size: 13px;
+      color: #b7c4d6;
+    }
+
+    .bus-info-sub strong {
+      color: #e6eef8;
+      font-weight: 600;
+    }
+
+    .bus-info-close {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #eef2f7;
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .bus-info-close:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-bar">
+    <div class="style-group" id="style-switcher" role="group" aria-label="Map styles">
+      <button type="button" class="style-btn active" data-style="osm">OSM</button>
+      <button type="button" class="style-btn" data-style="street">Street</button>
+      <button type="button" class="style-btn" data-style="satellite">Satellite</button>
+      <button type="button" class="style-btn" data-style="topo">Topo</button>
+      <button type="button" class="style-btn" data-style="google">Google Maps</button>
+    </div>
+    <div class="hud-pill" id="fleet-count">Active buses: 0</div>
+  </div>
+
+  <div id="bus-info-panel" class="bus-info-panel hidden" role="dialog" aria-live="polite">
+    <div class="bus-info-left">
+      <div class="bus-info-route-badge" id="info-route-num">N/A</div>
+      <div class="bus-info-meta">
+        <div class="bus-info-title" id="info-route-name">Out of Service</div>
+        <div class="bus-info-sub">Plate: <strong id="info-plate">Unknown Plate</strong></div>
+      </div>
+    </div>
+    <button type="button" class="bus-info-close" id="info-close-btn" aria-label="Close bus info">&times;</button>
+  </div>
+
+  <div id="map"></div>
+  <div id="gmap"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+
+  <script>
+    const FIREBASE_DB_URL = "https://hbds-bus-tracker-default-rtdb.firebaseio.com";
+    const GOOGLE_MAPS_API_KEY = ""; // Optional: add a Google Maps JS API key to enable the Google Maps tab
+
+    const BUS_SPRITE_URL = "https://raw.githubusercontent.com/notsoseagatey/notsoseagatey.github.io/main/Assets/o%20algo%20bus.png";
+    const BUS_SPRITE_SIZE = 90;
+
+    // Default origin set to Hoàn Kiếm Lake, Hanoi
+    const ORIGIN_LAT = 21.02877;
+    const ORIGIN_LNG = 105.85240;
+    const DEFAULT_ZOOM = 16;
+    const FOCUS_ZOOM_DELTA = 1; // +1 tile zoom level ≈ 2x linear scale (100% closer)
+    const HEADING_OFFSET_DEG = 0;
+    const STALE_AFTER_SEC = 30;
+
+    // Calibration control points: Roblox (x, z) -> real-world (lat, lng)
+    const CALIBRATION_POINTS = [
+      { x: 0, z: 0, lat: 21.0301547, lng: 105.8423799 },
+      { x: -483.751, z: -3499.543, lat: 21.016975, lng: 105.844333 },
+      { x: -2386.401, z: -572.294, lat: 21.027861, lng: 105.852306 },
+      { x: -1709.762, z: 3049.383, lat: 21.041384, lng: 105.849491 }
+    ];
+
+    function solve3x3(A, b) {
+      const m = A.map((row, i) => [...row, b[i]]);
+      for (let col = 0; col < 3; col++) {
+        let pivot = col;
+        for (let row = col + 1; row < 3; row++) {
+          if (Math.abs(m[row][col]) > Math.abs(m[pivot][col])) pivot = row;
+        }
+        [m[col], m[pivot]] = [m[pivot], m[col]];
+        const div = m[col][col] || 1e-12;
+        for (let j = col; j < 4; j++) m[col][j] /= div;
+        for (let row = 0; row < 3; row++) {
+          if (row === col) continue;
+          const factor = m[row][col];
+          for (let j = col; j < 4; j++) m[row][j] -= factor * m[col][j];
+        }
+      }
+      return [m[0][3], m[1][3], m[2][3]];
+    }
+
+    function fitAffineTransform(points) {
+      const ata = [
+        [0, 0, 0],
+        [0, 0, 0],
+        [0, 0, 0]
+      ];
+      const atLat = [0, 0, 0];
+      const atLng = [0, 0, 0];
+
+      for (const p of points) {
+        const v = [p.x, p.z, 1];
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) ata[r][c] += v[r] * v[c];
+          atLat[r] += v[r] * p.lat;
+          atLng[r] += v[r] * p.lng;
+        }
+      }
+
+      const [aLat, bLat, cLat] = solve3x3(ata, atLat);
+      const [aLng, bLng, cLng] = solve3x3(ata, atLng);
+      return { aLat, bLat, cLat, aLng, bLng, cLng };
+    }
+
+    const affine = fitAffineTransform(CALIBRATION_POINTS);
+
+    function robloxToLatLng(x = 0, z = 0) {
+      const nx = Number(x) || 0;
+      const nz = Number(z) || 0;
+      return {
+        lat: affine.aLat * nx + affine.bLat * nz + affine.cLat,
+        lng: affine.aLng * nx + affine.bLng * nz + affine.cLng
+      };
+    }
+
+    const countEl = document.getElementById("fleet-count");
+    const buttons = Array.from(document.querySelectorAll(".style-btn"));
+    const infoPanel = document.getElementById("bus-info-panel");
+    const infoRouteNum = document.getElementById("info-route-num");
+    const infoRouteName = document.getElementById("info-route-name");
+    const infoPlate = document.getElementById("info-plate");
+    const infoCloseBtn = document.getElementById("info-close-btn");
+    const leafletEl = document.getElementById("map");
+    const gmapEl = document.getElementById("gmap");
+
+    let selectedUUID = null;
+    let lastSelectedPos = null;
+    const latestBusData = new Map();
+
+    let activeLayer = null;
+    let currentStyle = "osm";
+    let currentBusCount = 0;
+    let tileErrorActive = false;
+    let gmapInstance = null;
+    let gmapScriptLoading = false;
+    const gmapOverlays = new Map();
+
+    const map = L.map("map").setView([ORIGIN_LAT, ORIGIN_LNG], DEFAULT_ZOOM);
+
+    function panMapToPos(pos, animate = true) {
+      if (currentStyle === "google" && gmapInstance && window.google?.maps) {
+        if (animate) {
+          gmapInstance.panTo(pos);
+        } else {
+          gmapInstance.setCenter(pos);
+        }
+      } else {
+        map.panTo([pos.lat, pos.lng], {
+          animate,
+          duration: 0.45,
+          noMoveStart: true
+        });
+      }
+    }
+
+    function focusOnBus(uuid) {
+      const bus = latestBusData.get(uuid);
+      if (!bus) return hideBusInfo();
+
+      const pos = robloxToLatLng(bus.x, bus.z);
+      const targetZoom = DEFAULT_ZOOM + FOCUS_ZOOM_DELTA;
+      lastSelectedPos = pos;
+
+      if (currentStyle === "google" && gmapInstance && window.google?.maps) {
+        gmapInstance.panTo(pos);
+        const currentZoom = gmapInstance.getZoom() ?? DEFAULT_ZOOM;
+        if (currentZoom < targetZoom) {
+          gmapInstance.setZoom(targetZoom);
+        }
+      } else {
+        const currentZoom = map.getZoom();
+        map.flyTo([pos.lat, pos.lng], Math.max(currentZoom, targetZoom), {
+          duration: 0.45
+        });
+      }
+
+      showBusInfo(uuid);
+    }
+
+    function showBusInfo(uuid) {
+      const bus = latestBusData.get(uuid);
+      if (!bus) return hideBusInfo();
+      selectedUUID = uuid;
+      infoRouteNum.textContent = bus.routeNum ?? "N/A";
+      infoRouteName.textContent = bus.route ?? "Out of Service";
+      infoPlate.textContent = bus.plate ?? "Unknown Plate";
+      infoPanel.classList.remove("hidden");
+    }
+
+    function hideBusInfo() {
+      selectedUUID = null;
+      lastSelectedPos = null;
+      infoPanel.classList.add("hidden");
+    }
+
+    infoCloseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      hideBusInfo();
+    });
+
+    window.addEventListener("error", (e) => {
+      countEl.textContent = `JS Error: ${e.message}`;
+    });
+
+    firebase.initializeApp({ databaseURL: FIREBASE_DB_URL });
+    const db = firebase.database();
+
+    map.on("click", () => hideBusInfo());
+
+    const layers = {
+      osm: L.tileLayer(
+        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }
+      ),
+      street: L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        { maxZoom: 19, attribution: "Tiles &copy; Esri" }
+      ),
+      satellite: L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        { maxZoom: 19, attribution: "Tiles &copy; Esri" }
+      ),
+      topo: L.tileLayer(
+        "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+        { maxZoom: 17, attribution: "&copy; OpenStreetMap contributors, SRTM" }
+      )
+    };
+
+    function updateHudText() {
+      countEl.textContent = tileErrorActive
+        ? `Active buses: ${currentBusCount} · ${currentStyle} tile blocked/error`
+        : `Active buses: ${currentBusCount}`;
+    }
+
+    function ensureGoogleMaps(onReady) {
+      if (!GOOGLE_MAPS_API_KEY) {
+        countEl.textContent = `Active buses: ${currentBusCount} · Add GOOGLE_MAPS_API_KEY for Google Maps`;
+        return;
+      }
+      if (window.google?.maps) {
+        if (!gmapInstance) {
+          gmapInstance = new google.maps.Map(gmapEl, {
+            center: { lat: ORIGIN_LAT, lng: ORIGIN_LNG },
+            zoom: DEFAULT_ZOOM,
+            mapTypeControl: false,
+            streetViewControl: false
+          });
+          gmapInstance.addListener("click", hideBusInfo);
+        }
+        onReady();
+        return;
+      }
+      if (gmapScriptLoading) return;
+      gmapScriptLoading = true;
+      window.__initBusGoogleMap = () => {
+        gmapScriptLoading = false;
+        gmapInstance = new google.maps.Map(gmapEl, {
+          center: { lat: ORIGIN_LAT, lng: ORIGIN_LNG },
+          zoom: DEFAULT_ZOOM,
+          mapTypeControl: false,
+          streetViewControl: false
+        });
+        gmapInstance.addListener("click", hideBusInfo);
+        onReady();
+      };
+      const s = document.createElement("script");
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}&callback=__initBusGoogleMap`;
+      s.async = true;
+      s.onerror = () => {
+        gmapScriptLoading = false;
+        countEl.textContent = `Active buses: ${currentBusCount} · Google Maps failed to load`;
+      };
+      document.head.appendChild(s);
+    }
+
+    function syncGoogleOverlays() {
+      if (!gmapInstance || !window.google?.maps) return;
+      const activeIds = new Set();
+
+      for (const [uuid, info] of latestBusData.entries()) {
+        activeIds.add(uuid);
+        const pos = robloxToLatLng(info.x, info.z);
+        const angle = (Number(info.heading) || 0) + HEADING_OFFSET_DEG;
+
+        let overlay = gmapOverlays.get(uuid);
+        if (!overlay) {
+          class BusOverlay extends google.maps.OverlayView {
+            constructor(id, position, rotation) {
+              super();
+              this.id = id;
+              this.position = position;
+              this.rotation = rotation;
+              this.div = null;
+            }
+            onAdd() {
+              const div = document.createElement("div");
+              div.style.position = "absolute";
+              div.style.width = `${BUS_SPRITE_SIZE}px`;
+              div.style.height = `${BUS_SPRITE_SIZE}px`;
+              div.style.cursor = "pointer";
+              div.style.transformOrigin = "center center";
+              div.innerHTML = `<img src="${BUS_SPRITE_URL}" alt="Bus" style="width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.55));" />`;
+              div.addEventListener("click", (e) => {
+                e.stopPropagation();
+                focusOnBus(this.id);
+              });
+              this.div = div;
+              this.getPanes().overlayMouseTarget.appendChild(div);
+            }
+            draw() {
+              const proj = this.getProjection();
+              if (!proj || !this.div) return;
+              const pt = proj.fromLatLngToDivPixel(new google.maps.LatLng(this.position.lat, this.position.lng));
+              const half = BUS_SPRITE_SIZE / 2;
+              this.div.style.left = `${pt.x - half}px`;
+              this.div.style.top = `${pt.y - half}px`;
+              this.div.style.transform = `rotate(${this.rotation}deg)`;
+            }
+            onRemove() {
+              this.div?.remove();
+              this.div = null;
+            }
+          }
+          overlay = new BusOverlay(uuid, pos, angle);
+          overlay.setMap(gmapInstance);
+          gmapOverlays.set(uuid, overlay);
+        } else {
+          overlay.position = pos;
+          overlay.rotation = angle;
+          overlay.draw();
+        }
+      }
+
+      for (const [uuid, overlay] of gmapOverlays.entries()) {
+        if (!activeIds.has(uuid)) {
+          overlay.setMap(null);
+          gmapOverlays.delete(uuid);
+        }
+      }
+    }
+
+    function setMapStyle(styleKey) {
+      currentStyle = styleKey;
+      buttons.forEach((btn) => btn.classList.toggle("active", btn.dataset.style === styleKey));
+      localStorage.setItem("busmap_style", styleKey);
+
+      if (styleKey === "google") {
+        leafletEl.style.display = "none";
+        gmapEl.style.display = "block";
+        tileErrorActive = false;
+        updateHudText();
+        ensureGoogleMaps(() => {
+          syncGoogleOverlays();
+          if (selectedUUID && latestBusData.has(selectedUUID)) {
+            panMapToPos(robloxToLatLng(latestBusData.get(selectedUUID).x, latestBusData.get(selectedUUID).z), false);
+          }
+        });
+        return;
+      }
+
+      gmapEl.style.display = "none";
+      leafletEl.style.display = "block";
+      const nextLayer = layers[styleKey] || layers.osm;
+      if (activeLayer && activeLayer !== nextLayer) map.removeLayer(activeLayer);
+
+      tileErrorActive = false;
+      nextLayer.off("tileerror");
+      nextLayer.on("tileerror", () => {
+        tileErrorActive = true;
+        updateHudText();
+      });
+      nextLayer.addTo(map);
+      activeLayer = nextLayer;
+      map.invalidateSize();
+      if (selectedUUID && latestBusData.has(selectedUUID)) {
+        panMapToPos(robloxToLatLng(latestBusData.get(selectedUUID).x, latestBusData.get(selectedUUID).z), false);
+      }
+      updateHudText();
+    }
+
+    buttons.forEach((btn) => btn.addEventListener("click", () => setMapStyle(btn.dataset.style)));
+
+    const savedStyle = localStorage.getItem("busmap_style");
+    setMapStyle(layers[savedStyle] || savedStyle === "google" ? savedStyle : "osm");
+    setTimeout(() => map.invalidateSize(), 150);
+
+    const markers = new Map();
+
+    function createBusIcon(heading = 0) {
+      const angle = (Number(heading) || 0) + HEADING_OFFSET_DEG;
+      const half = BUS_SPRITE_SIZE / 2;
+      return L.divIcon({
+        className: "bus-marker",
+        html: `<div class="bus-rotator" style="width:${BUS_SPRITE_SIZE}px;height:${BUS_SPRITE_SIZE}px;transform:rotate(${angle}deg);"><img src="${BUS_SPRITE_URL}" alt="Bus" /></div>`,
+        iconSize: [BUS_SPRITE_SIZE, BUS_SPRITE_SIZE],
+        iconAnchor: [half, half]
+      });
+    }
+
+    function removeMarker(uuid) {
+      const marker = markers.get(uuid);
+      if (marker) {
+        map.removeLayer(marker);
+        markers.delete(uuid);
+      }
+      const overlay = gmapOverlays.get(uuid);
+      if (overlay) {
+        overlay.setMap(null);
+        gmapOverlays.delete(uuid);
+      }
+      latestBusData.delete(uuid);
+      if (selectedUUID === uuid) hideBusInfo();
+    }
+
+    db.ref("buses").on("value", (snapshot) => {
+      const raw = snapshot.val();
+      const buses = raw && typeof raw === "object" ? raw : {};
+      const nowSec = Math.floor(Date.now() / 1000);
+      const visibleUUIDs = new Set();
+
+      for (const [uuid, info] of Object.entries(buses)) {
+        if (!info || typeof info !== "object") continue;
+        const ageSec = info.updatedAt ? nowSec - Number(info.updatedAt) : 0;
+        if (ageSec > STALE_AFTER_SEC) continue;
+
+        visibleUUIDs.add(uuid);
+        latestBusData.set(uuid, info);
+        const pos = robloxToLatLng(info.x, info.z);
+
+        if (markers.has(uuid)) {
+          const marker = markers.get(uuid);
+          marker.setLatLng([pos.lat, pos.lng]);
+          marker.setIcon(createBusIcon(info.heading));
+        } else {
+          const marker = L.marker([pos.lat, pos.lng], { icon: createBusIcon(info.heading) })
+            .addTo(map)
+            .on("click", (e) => {
+              L.DomEvent.stopPropagation(e);
+              focusOnBus(uuid);
+            });
+          markers.set(uuid, marker);
+        }
+
+        if (selectedUUID === uuid) {
+          showBusInfo(uuid);
+          const moved =
+            !lastSelectedPos ||
+            Math.abs(pos.lat - lastSelectedPos.lat) > 1e-7 ||
+            Math.abs(pos.lng - lastSelectedPos.lng) > 1e-7;
+          if (moved) {
+            lastSelectedPos = pos;
+            panMapToPos(pos, true);
+          }
+        }
+      }
+
+      for (const uuid of Array.from(markers.keys())) {
+        if (!visibleUUIDs.has(uuid)) removeMarker(uuid);
+      }
+
+      if (currentStyle === "google") {
+        syncGoogleOverlays();
+      }
+
+      currentBusCount = visibleUUIDs.size;
+      updateHudText();
+    }, (err) => {
+      countEl.textContent = `Firebase error: ${err.message}`;
+    });
+  </script>
+</body>
+</html>
