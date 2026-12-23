@@ -95,6 +95,26 @@
       white-space: nowrap;
     }
 
+    .hud-link-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: #2d7ff9;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: background 0.15s ease;
+    }
+
+    .hud-link-btn:hover {
+      background: #428cfa;
+    }
+
     /* Compact bottom pill (squircle route badge on left, big route title, small plate) */
     .bus-info-panel {
       position: fixed;
@@ -192,6 +212,15 @@
     }
 
     @media (max-width: 600px) {
+      .hud-bar {
+        gap: 6px;
+        padding: 5px 8px;
+      }
+
+      .hud-pill {
+        padding-left: 6px;
+      }
+
       .bus-info-panel {
         width: calc(100% - 24px);
         min-width: 0;
@@ -231,6 +260,7 @@
       <option value="google">Google Maps</option>
     </select>
     <div class="hud-pill" id="fleet-count">Active buses: 0</div>
+    <a id="game-link-btn" class="hud-link-btn" href="#" target="_blank" rel="noopener noreferrer">Play Game</a>
   </div>
 
   <div id="bus-info-panel" class="bus-info-panel hidden" role="dialog" aria-live="polite">
@@ -263,6 +293,10 @@
 
     const FIREBASE_DB_URL = decodeBase64Url(FIREBASE_DB_URL_B64);
     const GOOGLE_MAPS_API_KEY = ""; // Optional: add a Google Maps JS API key to enable the Google Maps tab
+    const ROBLOX_GAME_URL = "https://www.roblox.com/games/73275173656816/HanoiBus-Driving-Simulator"; // Replace with your Roblox experience URL
+
+    const gameLinkBtn = document.getElementById("game-link-btn");
+    gameLinkBtn.href = ROBLOX_GAME_URL;
 
     const BUS_SPRITE_URL = "https://raw.githubusercontent.com/notsoseagatey/notsoseagatey.github.io/main/Assets/o%20algo%20bus.png";
     // Replace with your electric bus sprite URL (front facing UP)
@@ -285,10 +319,7 @@
       { x: -1709.762, z: 3049.383, lat: 21.041384, lng: 105.849491 },
       { x: 2981.867, z: 531.504, lat: 21.032, lng: 105.8294167 },       // 21°01'55.2"N 105°49'45.9"E
       { x: 8566.69, z: -460.895, lat: 21.028280, lng: 105.805348 },
-      { x: 21790.805, z: -21408.08, lat: 20.950126, lng: 105.748420 },
-      { x: -8472.895, z: 4883.705, lat: 21.048195, lng: 105.878527 },
-      { x: -12729.231, z: -910.539, lat: 21.027073, lng: 105.896435 },
-      { x: -18077.344, z: -5045.936, lat: 21.012310, lng: 105.917935 }
+      { x: 21790.805, z: -21408.08, lat: 20.950126, lng: 105.748420 }
     ];
 
     function solve3x3(A, b) {
